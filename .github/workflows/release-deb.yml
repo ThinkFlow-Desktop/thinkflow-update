@@ -1,0 +1,50 @@
+name: Build & Release thinkflow-update (.deb)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (without leading v)"
+        required: false
+        default: "1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dpkg-deb
+        run: sudo apt-get update && sudo apt-get install -y dpkg
+
+      - name: Determine version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.version || '1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build .deb package
+        run: |
+          chmod +x build-deb.sh packaging/build-debs.sh
+          ./build-deb.sh "${{ steps.ver.outputs.version }}" ./dist
+          for f in ./dist/*.deb; do
+            dpkg-deb --info "$f"
+            dpkg-deb --contents "$f" | head -n 30
+          done
+
+      - name: Upload Release Assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.deb
+          generate_release_notes: true
